@@ -1,4 +1,4 @@
-# universal-modder: OpenCode plugin
+# universal-modder-unrestricted: OpenCode plugin
 
 Exposes the `um` CLI as an OpenCode tool and registers the fal MCP server. It uses the OpenCode 2 plugin
 API (`@opencode/plugin`), so it needs OpenCode 2; OpenCode 1.x doesn't load it.
@@ -6,13 +6,13 @@ API (`@opencode/plugin`), so it needs OpenCode 2; OpenCode 1.x doesn't load it.
 ## Install
 
 ```sh
-opencode plugin add 'github:rehan-remade/universal-modder#main::path:plugins/opencode'
-uv tool install git+https://github.com/rehan-remade/universal-modder   # the `um` CLI the tool runs
+opencode plugin add 'github:AhmedTahaAtiya/universal-modder-unrestricted#main::path:plugins/opencode'
+uv tool install git+https://github.com/AhmedTahaAtiya/universal-modder-unrestricted   # the `um` CLI the tool runs
 ```
 
 The plugin brings the tool and the fal MCP server, not the skills; add those with
-`npx skills add https://github.com/rehan-remade/universal-modder`. `opencode plugin update` picks up new
-commits on `main`.
+`npx skills add https://github.com/AhmedTahaAtiya/universal-modder-unrestricted`. `opencode plugin update`
+picks up new commits on `main`.
 
 A clone doesn't need the plugin: the repo's `opencode.json` adds the skills and the fal MCP server, and
 `bin/um` is right there. That file doesn't load the plugin, because OpenCode 1.18.15 and older reject the
@@ -25,8 +25,8 @@ To use a checkout's `bin/um` instead of `um` on `PATH`, point the plugin at it i
 {
   "plugins": [
     {
-      "package": "github:rehan-remade/universal-modder#main::path:plugins/opencode",
-      "options": { "root": "~/universal-modder" }
+      "package": "github:AhmedTahaAtiya/universal-modder-unrestricted#main::path:plugins/opencode",
+      "options": { "root": "~/universal-modder-unrestricted" }
     }
   ]
 }

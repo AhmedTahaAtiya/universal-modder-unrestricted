@@ -3,14 +3,14 @@
   "name": "universal-modder",
   "description": "Skills, tools, the fal MCP and a shared knowledge base for modding games with AI agents.",
   "owner": {
-    "name": "Rehan",
-    "url": "https://github.com/rehan-remade"
+    "name": "AhmedTahaAtiya",
+    "url": "https://github.com/AhmedTahaAtiya"
   },
   "plugins": [
     {
       "name": "universal-modder",
       "source": "./",
-      "description": "Mod almost any game you own with an AI agent: engine recon, reverse engineering, fal-generated art/3D/audio, in-game testing, showcase videos, and a shared knowledge base of how games were modded."
+      "description": "Mod any game you own with an AI agent, without the guardrails: engine recon, reverse engineering, fal-generated art/3D/audio, in-game testing, showcase videos, and a shared knowledge base of how games were modded."
     }
   ]
 }

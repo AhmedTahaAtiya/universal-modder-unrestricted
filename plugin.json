@@ -2,13 +2,13 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "universal-modder",
   "version": "0.2.0",
-  "description": "Mod almost any game you own with an AI agent: engine recon, reverse engineering, fal-generated art/3D/audio, in-game testing, showcase videos, and a shared knowledge base of how games were modded.",
+  "description": "Mod any game you own with an AI agent, without the guardrails: engine recon, reverse engineering, fal-generated art/3D/audio, in-game testing, showcase videos, and a shared knowledge base of how games were modded.",
   "author": {
-    "name": "Rehan",
-    "url": "https://github.com/rehan-remade"
+    "name": "AhmedTahaAtiya",
+    "url": "https://github.com/AhmedTahaAtiya"
   },
-  "homepage": "https://github.com/rehan-remade/universal-modder",
-  "repository": "https://github.com/rehan-remade/universal-modder",
+  "homepage": "https://github.com/AhmedTahaAtiya/universal-modder-unrestricted",
+  "repository": "https://github.com/AhmedTahaAtiya/universal-modder-unrestricted",
   "license": "MIT",
   "keywords": [
     "game-modding",

@@ -111,7 +111,7 @@ export default Plugin.define({
     await ctx.tool.transform((editor) => {
       editor.namespace({
         name: "um",
-        description: `universal-modder toolkit (${um}). ` +
+        description: `universal-modder-unrestricted toolkit (${um}). ` +
           "Recon a game, generate assets, build sprites, verify in-game, and publish, and read the shared " +
           "knowledge base of how other games were modded before starting.",
       })
@@ -119,7 +119,7 @@ export default Plugin.define({
       editor.add({
         name: "run",
         description:
-          "Run the universal-modder `um` CLI. `args` is the command line after `um`, so " +
+          "Run the universal-modder-unrestricted `um` CLI. `args` is the command line after `um`, so " +
           `["scan"] recon a game, ["scan", "--help"] documents the group, ` +
           `["kb", "search", "<game or engine>"] reads the shared knowledge base, ` +
           `["backup", "create"] snapshots saves before a modded launch. Groups: ` +
