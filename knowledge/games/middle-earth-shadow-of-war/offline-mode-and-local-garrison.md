@@ -8,17 +8,17 @@ platform: windows
 engine: unknown
 route: native-hook
 tools: ["MinGW-w64 GCC 16.2 (w64devkit)", "Ghidra 12.1.4 (headless, analysis only) + Temurin JDK 21", "custom C# read-only process-memory reader (PowerShell Add-Type)", "Python 3.12 + capstone (string/RTTI/xref scans)"]
-anti_cheat: "none. SteamStub/Denuvo on the exe is untouched: the mod is a proxy winhttp.dll next to the exe and patches no code."
+anti_cheat: "none. SteamStub/Denuvo on the exe is untouched: the mod is a proxy winhttp.dll next to the exe, and the exe file is never changed. Since v0.13 it replaces one game function (the captain id writer) in memory at run time; NpcIdHook=0 turns that off."
 status: working
 agents: ["Claude Code (Opus 5.5)"]
 humans: ["DeimozZarco"]
-date: '2026-10-12'
+date: '2026-10-20'
 links:
   - "examples/shadow-of-war-offline-mode"
   - "knowledge/games/middle-earth-shadow-of-war/goblin-tribe-a-new-nemesis-tribe-via-game-gamedb.md"
   - "https://www.nexusmods.com/middleearthshadowofwar/mods/99"
   - "https://www.nexusmods.com/middleearthshadowofwar/mods/49"
-tags: [offline, online-services, hydra, agora, winhttp, proxy-dll, garrison, nemesis, local-server, binary-protocol, reverse-engineering, testing-prerequisite]
+tags: [offline, online-services, hydra, agora, winhttp, proxy-dll, garrison, nemesis, local-server, binary-protocol, reverse-engineering, testing-prerequisite, npc-id, save-edit]
 ---
 # Offline mode and local Garrison: a winhttp stand-in for WB's Hydra server
 
@@ -36,6 +36,15 @@ tags: [offline, online-services, hydra, agora, winhttp, proxy-dll, garrison, nem
 > helper, not a server: see the scope under Route and why. The Goblins of War
 > note ([goblin-tribe...](goblin-tribe-a-new-nemesis-tribe-via-game-gamedb.md)) was tested before this existed;
 > new work should start here.
+
+## Disclaimers
+- **Personal project.** The DLL was built for and used on the author's own install only; no built DLL is
+  distributed, publicly or privately. Only its source is shared here (in the example), so anyone else builds it
+  themselves, in the hope that it helps other modders test safely offline.
+- It holds no game assets. All game assets used in the Shadow of War notes are from the games the user owns.
+- This offline mode mod is always on and present when making and installing the other Shadow of War mods in these
+  notes into the user's own game.
+- Only tested on the Steam build 3095001 (Windows 10 22H2); every exe address here is for that build only.
 
 ## Setup
 - **Game:** Steam, build 3095001, Windows 10 22H2. Steam Overlay and Steam Cloud were off for the tests (that was
@@ -57,7 +66,9 @@ tags: [offline, online-services, hydra, agora, winhttp, proxy-dll, garrison, nem
   - survivalizeed's loaders were present on the test PC but aren't used.
 
 ## Route and why
-- **Route:** `native-hook`, but only as a DLL search-order proxy. No game code is patched or hooked.
+- **Route:** `native-hook`, as a DLL search-order proxy. Since v0.12 the DLL also writes one data field in the
+  game's heap, the Nemesis id prefix, and since v0.13 it replaces one game function in memory, the captain id
+  writer (see How the game works). `NpcGuidPrefix=0` / `NpcIdHook=0` turn these off. Nothing else is patched.
   - `winhttp.dll` forwards all 70 WinHTTP exports to the System32 DLL. Assembly stubs and a `.def` file are
     generated from the real export list.
   - It intercepts only sessions, connects and requests whose host matches `BlockedDomains`: `wbagora.com`,
@@ -69,7 +80,8 @@ tags: [offline, online-services, hydra, agora, winhttp, proxy-dll, garrison, nem
     the OS, and it affects other programs.
   - **Firewall block.** It works for "offline", but the Garrison and the Mirian wallet then stay locked or are lost
     (see Gotcha 4).
-  - **Patching the exe.** It's DRM-wrapped, which is out of scope.
+  - **Patching the exe file.** It's DRM-wrapped, which is out of scope. (v0.13's id-writer hook is only written in
+    memory, once the code is unpacked, and leaves the DRM running.)
 - **Scope (keep it this way):** the stand-in is a single-player helper, not a server.
   - It runs inside the game process and opens no port, so nothing else can connect to it.
   - It grants nothing: no catalog products, Gold, War Chests, boosts, entitlements, DLC or reimbursements.
@@ -167,6 +179,41 @@ private image kept outside any repo.
 - **Menu gating:** the Market and Garrison need `StoreAvailable` (social available, not age-restricted), Act 2 or
   later, and no active quest.
   - Assigning from the Garrison also needs `Player:HasDominationAvailable`.
+- **Nemesis ids (added 2026-10-20, v0.12):** every faction member gets a string id at member+0x3D0, written only
+  while it's empty, as `"<prefix>_NPC_<n>"`. The prefix is a 32-hex session GUID at analytics-manager+0xA81
+  (manager = `*(*(exe+0x26FFAA8)+0x6D18)`, Ghidra base 0x140000000), and the manager only sets it when online.
+  `n` is a global counter that restarts at 0 each launch. The id is assigned when the member is created or first
+  reported in telemetry (the `NPCProfile` events carry it).
+  - Offline the prefix stays empty, so every session hands out `_NPC_0`, `_NPC_1`... again. One long offline save
+    had 359 bare ids, with `_NPC_0` on 36 captains.
+  - The Garrison's reassignment check (`Faction/Contracts/Failure:ReassignmentOrders_GUID`, predicate
+    `HasNPCGUID == False`) refuses a captain whose id another captain also has. Captains with a still-unique
+    number pass, which made the refusals look random.
+  - **Fix in the DLL:** after the game's first WinHttp request + 10 s, once the manager pointer has been stable for
+    5 s and the whole 64-byte prefix area is zero, write a random 32-hex prefix. New captains get
+    `<prefix>_NPC_<n>`, unique across sessions.
+  - **Fix for existing saves:** ids are 1-byte-length-prefixed strings in the decrypted save (see the
+    [save note](save-format-decrypt-and-collectible-quests.md)), and each id appears once per member. Rewriting
+    every duplicated `_NPC_<n>` to a unique same-length string (e.g. `_A0c_<n>`) made the affected captains
+    garrisonable again; the length must not change.
+- **v0.13 (2026-11-06): the id writer itself.** v0.12's delayed prefix still let bare ids out (Gotcha 13).
+  - The writer is `FUN_141b2f174` (exe+0x1B2F174, 3 callers): it returns at once when member+0x3D0 is already set,
+    else formats `"%s_NPC_%d"` from the manager's prefix and the global counter at exe+0x2AA1BB8 (48-byte field).
+  - The DLL replaces it with a 14-byte absolute jump (`FF 25 00000000` + 64-bit address) to its own function: same
+    format, same counter (interlocked increment), the game's prefix when its first byte is set, else a random
+    128-bit per-launch prefix (`BCryptGenRandom`). The jump is written only when the function's first 16 bytes match
+    the expected code (polled for up to 5 minutes), with `VirtualProtect` + `FlushInstructionCache`; any other exe
+    build just logs "hook NOT installed". v0.12's prefix write (fixed offsets, see above) has no such check yet, so
+    on any other build set `NpcGuidPrefix=0`.
+  - Result in the 2026-11-06 log: `NPC id hook installed` at load, and every captain made that session got
+    `<32 hex>_NPC_<n>`, the first ones included.
+  - **The Garrison store counts too** (Gotcha 14). Garrisoned captains are not in the save, but each `.agb` file
+    keeps the captain's id in `npc_profile_guid`. A save captain whose bare id matches a stored captain is refused
+    just the same. The save id rewrite must treat those ids as taken.
+- **Garrison size:** the capacity is only the `garrison_size` the stand-in sends in `game-settings` (read into
+  `CloudServicesGameSettingsMgr+0xCC`, no clamp seen at the read). `GarrisonSize=100` was accepted. The game still
+  requests `garrison-get-collection/run?limit=50`; the stand-in ignores `limit` and returns every stored captain (up to
+  256). A list past 50 is untested.
 
 ## Build steps
 1. **Build.** Run `examples/shadow-of-war-offline-mode/build.cmd`, with `GCC=` pointing at a MinGW-w64 `gcc.exe`.
@@ -190,6 +237,11 @@ private image kept outside any repo.
   - **Destroy for gear** granted a weapon (a dagger) with no error.
   - The log shows the full removal handshake for each orc: DELETE, then the notification served, then the game's
     DELETE dismissing it. No access violations.
+- **v0.13 in game (the user, 2026-11-06):** the refused Deserter captain was accepted by the Garrison after the save
+  rewrite (11 duplicated ids in the save + 2 matching Garrison captains; afterwards 604 ids, 0 duplicates, 0
+  collisions); the log showed the hook installed and only prefixed ids for new captains; a Garrison size of 100 was
+  accepted. Used for every mini-tribe test in the
+  [mini-tribe note](mini-tribes-easterling-and-deserter-captain-rows.md).
 - **Harness:** a C test harness links `responder.c` and `agb.c` and round-trips each endpoint: create, list, get
   and delete objects, the notification lifecycle, wallet commands, and re-encoding an object rebuilt from the log.
 - **Crash reporter:** the DLL installs a vectored exception handler. It logs up to 20 access violations inside the
@@ -199,6 +251,7 @@ private image kept outside any repo.
   - other builds, and the GOG/Epic versions;
   - Online Conquest and Vendettas with the DLL removed again;
   - more than 2 orcs in the Garrison at once;
+  - a Garrison list past 50 captains (`GarrisonSize=100` was accepted as a capacity);
   - Deploy into an occupied slot;
   - a `PUT objects/<type>/<id>` with a shape other than `{data}`. The game never sent one; it's logged, not
     applied.
@@ -234,6 +287,23 @@ private image kept outside any repo.
    log (`tools/log_to_object.py`). That script recovered orcs lost to Gotcha 7 from the logged POST, byte for byte.
 10. **Ghidra's headless `.bat` ate `=` in script arguments.** **Fix:** pass exact function entries as `e0x...`,
     with no `=`.
+11. **"You cannot send this Follower to the Garrison" on some captains, apparently at random** (added 2026-10-20).
+    **Cause:** duplicate offline Nemesis ids (see How the game works). It looked tied to modded tribes and to a
+    roaming-captains plugin, because new test captains were created in new sessions with low, colliding numbers.
+    **Fix:** v0.12's prefix + the save id rewrite. Check with the `NPCProfile` telemetry in the log: a bare
+    `_NPC_<n>` that another captain also has is the culprit.
+12. **The Garrison showed a red lock and the log stopped right after `WinHttpOpen`** (v0.11, 2026-10-20).
+    **Cause:** v0.11 wrote the id prefix (and called `VirtualProtect`) as soon as the manager pointer existed,
+    before the game's first request; that session made no online requests at all. **Fix:** v0.12 waits for the
+    first request, a stable pointer and an all-zero field, and uses a plain store.
+13. **A new mini-tribe captain was refused by the Garrison although v0.12 was installed** (2026-11-06). **Cause:**
+    the log said `NPC GUID prefix present: ` with nothing after it: the 64-byte prefix area held other bytes with byte
+    0 = 0, so v0.12 never wrote its prefix that session, and every captain made then got a bare id. Captains made at
+    load (a captain row refilling right after the save loads) also come before v0.12's 10-second window. **Fix:**
+    v0.13's id-writer hook, plus the save id rewrite.
+14. **The save had no duplicate of the refused captain's id after the first rewrite pass.** **Cause:** the other
+    holder was an orc stored in the Garrison (not in the save). **Fix:** collect the ids from
+    `x64\OfflineGarrison\*.agb` (`npc_profile_guid`) and count them as taken when rewriting the save.
 
 ## Assets
 None.

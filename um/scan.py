@@ -4,11 +4,16 @@
     um scan terraria               # fuzzy name or a path; prints the report
     um scan "C:\\Games\\Foo" --json  # machine-readable, for agents
 
+The report starts with `host:`, the machine `um` runs on: OS and version, CPU (named like the exes' `[x64]`,
+`[x86]`, `[arm64]`) and WSL. Compare them to know whether the game is native here. It warns when the exes are
+Windows builds and the host is neither Windows nor WSL.
+
 The report ends with ranked modding routes and the playbook to read next
 (skills/mod-any-game/references/engines/*.md). Everything here is read-only.
 """
 from __future__ import annotations
 
+import argparse
 import fnmatch
 import json
 import os
@@ -141,13 +146,18 @@ def steam_games() -> list[dict]:
     return games
 
 
-def epic_games() -> list[dict]:
+def epic_manifests() -> Path | None:
     base = Path(r"C:\ProgramData") if is_windows() else Path("/mnt/c/ProgramData") if is_wsl() else None
+    return base / "Epic/EpicGamesLauncher/Data/Manifests" if base else None
+
+
+def epic_games() -> list[dict]:
+    manifests = epic_manifests()
     out = []
-    if base:
-        for item in (base / "Epic/EpicGamesLauncher/Data/Manifests").glob("*.item"):
+    if manifests:
+        for item in manifests.glob("*.item"):
             try:
-                d = json.loads(item.read_text(errors="replace"))
+                d = json.loads(item.read_text(encoding="utf-8", errors="replace"))
             except (json.JSONDecodeError, OSError):
                 continue
             p = to_posix(d.get("InstallLocation", ""))
@@ -254,7 +264,12 @@ def pe_info(path: Path) -> dict | None:
     opt = off + 24
     magic = struct.unpack_from("<H", head, opt)[0]
     dd = opt + (96 if magic == 0x10B else 112)
-    clr_rva = struct.unpack_from("<I", head, dd + 14 * 8)[0] if dd + 15 * 8 <= len(head) else 0
+    # the CLR header is directory 14, so it only exists if NumberOfRvaAndSizes counts it; past the
+    # declared directories comes the section table, and its bytes would read as a CLR RVA (#441)
+    num_dirs = struct.unpack_from("<I", head, opt + (92 if magic == 0x10B else 108))[0]
+    clr_rva = 0
+    if num_dirs > 14 and dd + 15 * 8 <= len(head):
+        clr_rva = struct.unpack_from("<I", head, dd + 14 * 8)[0]
     return dict(arch={0x14C: "x86", 0x8664: "x64", 0xAA64: "arm64"}.get(machine, hex(machine)), managed=clr_rva != 0)
 
 
@@ -370,6 +385,10 @@ MOD_DIRS = ["mods", "mod", "addons", "plugins", "custom", "workshop", "usermods"
 BANNERLORD_ROUTE = ("official module system: Modules/<id>/SubModule.xml + ModuleData XML/XSLT and C# MBSubModuleBase; "
                    "optional Bannerlord.Harmony for managed patches; inspect the installed TaleWorlds DLLs")
 BANNERLORD_BIN_DIRS = ("win64_shipping_client", "gaming.desktop.x64_shipping_client", "win64_shipping_weditor")
+# Don't Starve Together, matched by name (KNOWN) or by its files (the klei engine key)
+DST_ROUTE = ("official Lua mod API: mods/<name>/ (modinfo.lua + modmain.lua + prefabs/, api_version=10), with the game's own Lua "
+             "in data/databundles/scripts.zip as the reference; Don't Starve Mod Tools (free Steam app 245850): autocompiler "
+             "builds .tex/.xml and anim .zip files, ModUploader publishes to the Workshop")
 KNOWN = {
     "mount & blade ii: bannerlord": (BANNERLORD_ROUTE, "bannerlord.md"),
     "mount & blade ii bannerlord": (BANNERLORD_ROUTE, "bannerlord.md"),
@@ -395,6 +414,7 @@ KNOWN = {
     "balatro": ("Steamodded + lovely (Lua injection into the LÖVE game)", "misc-engines.md"),
     "kenshi": ("FCS .mod data mods + asset overrides in mods/<name>/ mirroring data/ (load order in the launcher or KMM); code via RE_Kenshi + KenshiLib C++ plugins (VS2010 v100 x64, GPLv3, listed in the mod's RE_Kenshi.json) - the game exe is native, no CLR", "native.md"),
     "factorio": ("official Lua modding API (mods/ folder, data.lua + control.lua)", "misc-engines.md"),
+    "don't starve together": (DST_ROUTE, "misc-engines.md"),
     "mindustry": ("the built-in mod loader, no patching: mod.hjson/mod.json + content/<type>/*.hjson|json (blocks, units, items...), "
                   "sprites/ (sprites-override/ replaces vanilla), scripts/main.js; Java mods are jars from Anuken/MindustryJavaModTemplate. "
                   "Mods go in %APPDATA%/Mindustry/mods, ~/.local/share/Mindustry/mods, or <install>/saves/mods on Steam", "misc-engines.md"),
@@ -410,11 +430,23 @@ KNOWN = {
     "the binding of isaac: rebirth": ("Lua mod in <install>/mods/<name>/ (main.lua, content/*.xml, resources/ overrides), IsaacDocs API; "
                                       "EnableMods=1 + EnableDebugConsole=1 in options.ini; vanilla assets via tools/ResourceExtractor",
                                       "isaac.md"),
+    "call of duty: world at war": ("dual route: zero-linker data override in mods/<name>/*.iwd (GSC/CSC, IWI textures, weapons) + mod.ff via linker_pc.exe for binary assets; T4M (d3d9.dll) raises asset limits; solo or a co-op lobby you host, never public servers", "iw-engine.md"),
+    "call of duty 4: modern warfare": ("data overrides in mods/<name>/*.iwd + mod.ff via linker_pc.exe; single-player, or a multiplayer server you run (CoD4X)", "iw-engine.md"),
     "minecraft": ("Fabric (Mixin) or NeoForge", "minecraft.md"),
+    "white knuckle": ("BepInEx 5 plugin (netstandard2.1) that registers content through the game's own API: build a "
+                      "WKAssetDatabase with ScriptableObject.CreateInstance and pass it to CL_AssetManager.AddNewDatabase "
+                      "(items, perks, trinkets, gamemodes, levels, regions, cosmetics) - no Harmony needed; HarmonyX on "
+                      "Assembly-CSharp only for behaviour changes, BepInEx/patchers (Mono.Cecil) for pre-chainloader fixes. "
+                      "No compiler: WKMapLoader loads tag-named Blender .glb levels, ResourcefulHands does texture packs. "
+                      "WKLib is the community library. With r2modman, mods load from the profile it launches, not "
+                      "<install>/BepInEx. Single-player: keep runs with modded content off the leaderboards",
+                      "unity.md"),
 }
 
 # known games recognised by their files when the folder name doesn't say (renamed, portable or non-store installs)
 KNOWN_FILES = [
+    ("call of duty: world at war", ("codwaw.exe", "codwawmp.exe")),
+    ("call of duty 4: modern warfare", ("iw3sp.exe", "iw3mp.exe")),
     ("dwarf fortress", ("data/vanilla/*/info.txt", "dwarf fortress.exe", "dwarfort")),
     ("mindustry", ("mindustry.exe", "mindustry.json", "mindustry.jar", "mindustry.app/contents/resources/desktop.jar")),
     ("the binding of isaac: rebirth", ("isaac-ng.exe",)),
@@ -422,6 +454,7 @@ KNOWN_FILES = [
 
 # save/profile folders that don't follow the game's name ({profile}, {documents}, {appdata}, {localappdata})
 KNOWN_SAVES = {
+    "call of duty: world at war": ["{localappdata}/Activision/CoDWaW/players"],
     "age of empires ii: definitive edition": ["{profile}/Games/Age of Empires 2 DE"],
     "terraria": ["{documents}/My Games/Terraria"],
     "tmodloader": ["{documents}/My Games/Terraria/tModLoader"],
@@ -442,6 +475,10 @@ ONLINE_ONLY = ["valorant", "league of legends", "fortnite", "apex legends", "pub
                "call of duty hq", "call of duty warzone", "destiny 2", "genshin impact", "escape from tarkov", "battlefield 2042",
                "battlefield 6", "overwatch", "overwatch 2", "counter strike 2", "dota 2", "marvel rivals", "the finals", "rust",
                "dead by daylight", "naraka bladepoint", "warframe", "deadlock"]
+# an ONLINE_ONLY name that an older game's install folder has too, and the files that tell that game apart: Call of Duty
+# (2003) installs to "Call of Duty" (the retail default and Steam's installdir), the live-service launcher's name. Its
+# multiplayer is left to the anti-cheat scan, as above: PunkBuster's pb/ folder still gets its warning
+NOT_ONLINE_FILES = {"call of duty": ("codsp.exe", "codmp.exe", "coduosp.exe", "coduomp.exe")}
 
 
 def _plain(name: str) -> str:
@@ -489,6 +526,8 @@ ENGINES = {
     "defold": ("Defold", "misc-engines.md", "unpack game.arcd; Lua scripts"),
     "cocos": ("Cocos2d-x", "native.md", "Lua/JS scripts if bundled; else native hooks"),
     "haxe": ("Haxe/OpenFL/HaxeFlixel", "misc-engines.md", "assets/ overrides; hscript mod loaders where present (Polymod)"),
+    "iw": ("IW engine (Call of Duty)", "iw-engine.md", "data overrides in mods/<name>/*.iwd (GSC/CSC scripts, IWI textures, weapons) + mod.ff via the Mod Tools' linker_pc.exe; um fastfile reads rawfiles out of your own .ff"),
+    "klei": ("Klei Lua engine (Don't Starve family)", "misc-engines.md", DST_ROUTE),
     "native": ("Unknown native engine", "native.md", "proxy-DLL loader + function hooks (MinHook/SafetyHook), memory reading; Ghidra/IDA + x64dbg + Cheat Engine"),
 }
 
@@ -527,6 +566,13 @@ def detect(ix: Index) -> tuple[list[tuple[str, int, list[str], dict]], dict]:
                 pass
         add("bannerlord", 100, [dll, "modules/native/submodule.xml"], **det)
 
+    # Klei's engine (Don't Starve Together): the game logic is Lua in data/databundles/scripts.zip, and the exe in bin/ or
+    # bin64/ only hosts it, so mods are Lua, not proxy DLLs. The Linux builds have no .exe, and the dedicated server's exe is
+    # dontstarve_dedicated_server_nullrenderer*. Single-player Don't Starve keeps its Lua loose in data/scripts/ instead.
+    klei = ix.find("bin/dontstarve_*", "bin64/dontstarve_*") if "data/databundles/scripts.zip" in ix.files else []
+    if klei:
+        add("klei", 100, klei[:1] + ["data/databundles/scripts.zip"])
+
     # Unity
     data_dirs = [d for d in {"/".join(f.split("/")[:-1]) for f in ix.find("*_data/globalgamemanagers", "*_data/data.unity3d", "*_data/maindata")}]
     if ix.has("*unityplayer.dll", "*unityplayer.so", "*unityplayer.dylib") or data_dirs:
@@ -536,7 +582,7 @@ def detect(ix: Index) -> tuple[list[tuple[str, int, list[str], dict]], dict]:
         info = f"{dd}/app.info" if dd else None
         if info and info in ix.files:
             try:
-                company, product = (ix.path(info).read_text(errors="replace").splitlines() + ["", ""])[:2]
+                company, product = (ix.path(info).read_text(encoding="utf-8", errors="replace").splitlines() + ["", ""])[:2]
                 det.update(company=company, product=product)
             except OSError:
                 pass
@@ -741,6 +787,9 @@ def detect(ix: Index) -> tuple[list[tuple[str, int, list[str], dict]], dict]:
         add("cocos", 90, ix.find("*libcocos2d*.dll", "*cocos2d*.dll")[:1])
     if ix.has("lime.ndll", "*lime.hdll"):
         add("haxe", 80, ix.find("lime.ndll", "*lime.hdll")[:1])
+    if (ix.has("zone/*/*.ff", "zone/*.ff") or ix.has("main/*.iwd") or
+            ix.has("iw3sp.exe", "iw3mp.exe", "codwaw.exe", "codwawmp.exe", "iw4sp.exe", "iw4mp.exe")):
+        add("iw", 95, ix.find("zone/*/*.ff", "zone/*.ff", "main/*.iwd", "*iw*.exe", "*codwaw*.exe")[:3])
 
     if not hits:
         add("native", 10, ["no known engine signature"])
@@ -783,6 +832,48 @@ def save_hints(name: str, det: dict) -> list[str]:
     return out
 
 
+def host_info() -> dict:
+    """The machine `um` runs on. `arch` uses the names of an exe's `arch` (x86, x64, arm64) so the two compare directly."""
+    import platform
+    # Windows asks WMI for the CPU from Python 3.12 on; before that, an x64 Python emulated on Windows on Arm
+    # reads its own process architecture and reports x64
+    machine = platform.machine().lower()
+    arch = {"x86_64": "x64", "amd64": "x64", "x86": "x86", "i386": "x86", "i686": "x86",
+            "arm64": "arm64", "aarch64": "arm64"}.get(machine, machine)
+    translated = False
+    if is_mac() and arch == "x64":
+        # an x86_64 Python on an Apple Silicon Mac runs under Rosetta; the hardware is arm64
+        try:
+            out = subprocess.run(["sysctl", "-n", "sysctl.proc_translated"], capture_output=True, **text_utf8(),
+                                 timeout=5).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            out = ""
+        if out == "1":
+            arch, translated = "arm64", True
+    if is_mac():
+        os_name, version = "macos", platform.mac_ver()[0]
+    elif is_windows():
+        os_name, version = "windows", platform.version()
+    else:
+        os_name = "linux"
+        try:
+            version = platform.freedesktop_os_release().get("PRETTY_NAME") or platform.release()
+        except OSError:
+            version = platform.release()
+    # the same keys on every host, so `--json` readers never meet a missing field
+    return dict(os=os_name, os_version=version or "unknown", arch=arch, wsl=is_wsl(), translated=translated)
+
+
+def host_line(h: dict) -> str:
+    if h["wsl"]:
+        base = f"Windows via WSL ({h['os_version']})"
+    elif h["os"] == "linux" and not h["os_version"][:1].isdigit():
+        base = h["os_version"]                      # a distro name, for example "Ubuntu 24.04.1 LTS"
+    else:
+        base = {"macos": "macOS", "windows": "Windows", "linux": "Linux"}.get(h["os"], h["os"]) + " " + h["os_version"]
+    return f"{base}, {h['arch']}" + (" (Python runs under Rosetta)" if h.get("translated") else "")
+
+
 def scan(query: str) -> dict:
     game = resolve_game(query)
     root = Path(game["path"])
@@ -800,6 +891,8 @@ def scan(query: str) -> dict:
     known = next((v for k, v in sorted(KNOWN.items(), key=lambda kv: -len(kv[0])) if k == lname or (k in lname and len(k) > 5)), None) \
         or next((KNOWN[k] for k, pats in KNOWN_FILES if ix.has(*pats)), None)
     online = online_only(name)
+    if online and ix.has(*NOT_ONLINE_FILES.get(online, ())):
+        online = None
     routes = []
     if known:
         routes.append(dict(route=known[0], playbook=known[1], why="known game"))
@@ -808,8 +901,12 @@ def scan(query: str) -> dict:
     if key not in ("native", "bannerlord"):
         routes.append(dict(route=ENGINES["native"][2], playbook="native.md", why="fallback when no loader reaches what you need"))
     warnings = []
+    host = host_info()
     if len(ix.files) < 5:
         warnings.append("the install folder is (nearly) empty: the game is not fully installed, or lives elsewhere")
+    if facts.get("executables") and host["os"] != "windows" and not host["wsl"]:
+        warnings.append(f"the exes are Windows (PE) builds but this host is {host_line(host)}: not native, so it needs a compatibility "
+                        "layer (unless the folder also holds a build for this OS); read skills/game-recon/references/compatibility.md")
     if anti:
         warnings.append(f"anti-cheat present ({', '.join(anti)}): some titles need an official launch option "
                         "that starts the game without it")
@@ -818,6 +915,12 @@ def scan(query: str) -> dict:
                         "are usually the cheapest route")
     if any(l == "ScriptHookV" for l in loaders) and "rage" in key:
         warnings.append("ScriptHookV only works in story mode")
+    if ix.has("bepinex/*") and not ix.has("bepinex/core/*"):
+        warnings.append("there is a BepInEx folder in the install but it has no core/, so nothing in it can load: a mod manager "
+                        "(r2modman / Thunderstore Mod Manager) most likely keeps the real BepInEx in a profile folder elsewhere. "
+                        "Find the profile that actually launches (on Linux the game's Steam launch options name the manager's "
+                        "wrapper; on Windows it passes the profile on the command line) and install there - a DLL dropped in "
+                        "this folder will be silently ignored")
     report = dict(
         name=name, store=game.get("store"), appid=game.get("appid"), path=str(root),
         engine=dict(key=key, label=label, confidence=score, evidence=ev, **{k: v for k, v in det.items() if v not in (None, "")}),
@@ -826,7 +929,7 @@ def scan(query: str) -> dict:
         workshop=game.get("workshop"), saves=save_hints(name, det),
         executables=facts.get("executables", {}), routes=routes, warnings=warnings,
         playbook=f"skills/mod-any-game/references/engines/{routes[0]['playbook']}",
-        files_indexed=len(ix.files), index_truncated=ix.truncated,
+        files_indexed=len(ix.files), index_truncated=ix.truncated, host=host,
     )
     return report
 
@@ -834,8 +937,10 @@ def scan(query: str) -> dict:
 def format_report(r: dict) -> str:
     e = r["engine"]
     lines = [f"{r['name']}" + (f"  ({r['store']} {r['appid']})" if r.get("store") else ""),
-             f"  path:      {r['path']}",
-             f"  engine:    {e['label']}  [{e['confidence']}%]  evidence: {', '.join(map(str, e['evidence']))}"]
+             f"  path:      {r['path']}"]
+    if r.get("host"):
+        lines.append(f"  host:      {host_line(r['host'])}")
+    lines += [f"  engine:    {e['label']}  [{e['confidence']}%]  evidence: {', '.join(map(str, e['evidence']))}"]
     extra = {k: v for k, v in e.items() if k not in ("key", "label", "confidence", "evidence")}
     if extra:
         lines.append("             " + ", ".join(f"{k}={v}" for k, v in extra.items()))
@@ -880,7 +985,8 @@ def main(args):
 
 
 def register(sub):
-    p = sub.add_parser("scan", help="find installed games; fingerprint engine, anti-cheat, loaders, saves, routes")
+    p = sub.add_parser("scan", help="find installed games; fingerprint engine, anti-cheat, loaders, saves, routes",
+                       description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("game", nargs="?", help="name (fuzzy) or install folder")
     p.add_argument("--list", action="store_true", help="list installed games (Steam, Epic, Xbox)")
     p.add_argument("--json", action="store_true")

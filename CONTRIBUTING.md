@@ -42,6 +42,13 @@ rules below.
 - **DRM-wrapped executables** (Steam stub, Arxan, Denuvo, iOS FairPlay): analysing your own legally installed
   copy is fine, from the running game's memory or a private dump kept outside any repository, and so is
   writing up what you learned in your own words.
+- **Console custom firmware** (Luma3DS, Atmosphère and the like): modding your own console through it is
+  fine, with games you bought, cartridges and discs you dumped yourself, or software that came with the
+  console. For installing the firmware, link the community's guide (3ds.hacks.guide for the 3DS) instead of
+  repeating its steps. A note never includes console keys, title keys, seeds, tickets or firmware files,
+  never links download sites for game files or installers (CIA, NSP, NSZ) or shop clients that install
+  them (freeShop, Tinfoil). Signature patches are there so your own mods load; using them for games you
+  didn't buy is an ownership bypass.
 - **Abandoned games:** for a game that can no longer be bought anywhere, a note may say that a community route
   for people without a copy exists and link the community's guide page. Its steps, keys, serials and files
   stay out of the repo, and so do direct links to patched executables, cracks or game downloads.
