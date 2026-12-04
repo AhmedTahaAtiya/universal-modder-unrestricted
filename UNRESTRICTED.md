@@ -8,7 +8,7 @@ protection it deliberately kept, and what to check after an upstream merge.
 - **This repository is a fork**, not the original project.
 - **Original:** [rehan-remade/universal-modder](https://github.com/rehan-remade/universal-modder)
 - **Original author:** Rehan and the universal-modder contributors
-- **Upstream commit this fork tracks:** `23902ef`
+- **Upstream commit this fork tracks:** `a34eae7` (synced 2026-12-04)
 - **Upstream license:** MIT — see `LICENSE`. The copyright notice and permission notice are preserved
   verbatim, which is what MIT requires of a redistribution.
 - **No affiliation.** The upstream authors and contributors do not endorse or take responsibility for this

@@ -700,10 +700,10 @@ def test_scan_call_of_duty_2003_is_not_the_live_service_game(tmp_path):
             (d / rel).write_bytes(b"x")
         r = scan.scan(str(d))
         assert any("online competitive" in w for w in r["warnings"]) == warned, sub
-    # its multiplayer still gets the PunkBuster warning, which keeps modded clients out of online play
+    # its multiplayer still gets the PunkBuster warning, which points at an official launch option
     r = scan.scan(str(tmp_path / "2003" / "Call of Duty"))
     assert "PunkBuster" in r["anti_cheat"]
-    assert any(w.startswith("anti-cheat present (PunkBuster)") and "never inject into online play" in w for w in r["warnings"])
+    assert any(w.startswith("anti-cheat present (PunkBuster)") and "official launch option" in w for w in r["warnings"])
 
 
 def _fake_host(monkeypatch, os_name, machine, wsl=False):
